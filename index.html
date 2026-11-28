@@ -70,12 +70,31 @@ tr:hover td { background: var(--hover); }
 .modal h2 { font-size: 16px; margin-bottom: 16px; }
 .modal label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
 .modal input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; color: var(--text); font-size: 12px; outline: none; }
-.coin-view { padding: 16px; overflow-y: auto; flex: 1; display: none; }
-.tv-chart { height: 500px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
-.rsi-sidebar { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.rsi-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
-.rsi-card h3 { font-size: 11px; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; }
-.rsi-row { display: flex; justify-content: space-between; padding: 3px 0; font-family: var(--mono); font-size: 11px; }
+/* --- NEW COIN VIEW STYLES --- */
+.coin-view { padding: 24px; overflow-y: auto; flex: 1; display: none; background: var(--bg); }
+.cv-layout { display: flex; gap: 16px; height: 100%; align-items: flex-start; }
+.cv-left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cv-right { width: 320px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; }
+.tv-chart { flex: 1; min-height: 500px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+.cv-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
+.cv-title { font-size: 24px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 8px;}
+.cv-price { font-size: 32px; font-weight: 700; font-family: var(--mono); }
+.cv-change { font-size: 14px; font-weight: 600; margin-left: 8px; }
+.cv-actions { display: flex; gap: 8px; align-items: center; }
+.rsi-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.rsi-card-header { padding: 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 600;}
+.rsi-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.03); font-size: 12px; font-family: var(--mono); }
+.rsi-row:last-child { border-bottom: none; }
+.rsi-warn { background: rgba(242,181,68,0.1); color: var(--amber); padding: 12px; font-size: 11px; line-height: 1.4; border-radius: 6px; margin: 12px; }
+.tf-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px; }
+.tf-box { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; text-align: center; }
+.tf-box-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.tf-box-val { font-size: 14px; font-weight: 700; font-family: var(--mono); }
+
+/* --- KEEP THESE (Used by the rest of the app) --- */
+.overlay-scroll { overflow-y: auto; height: calc(100vh - 48px); padding: 16px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dropdown-search { position: absolute; top: 100%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; z-index: 50; display: none; }
 .overlay-scroll { overflow-y: auto; height: calc(100vh - 48px); padding: 16px; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dropdown-search { position: absolute; top: 100%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; z-index: 50; display: none; }
@@ -127,33 +146,45 @@ tr:hover td { background: var(--hover); }
       <div id="empty-state" class="empty-state" style="display:none;"><div class="icon">◌</div><div>No signals — run a scan or adjust filters.</div></div>
     </div>
 
-    <!-- COIN VIEW -->
+       <!-- COIN VIEW -->
     <div id="coin-view" class="coin-view">
-      <div style="display:flex; align-items:center; gap:16px; margin-bottom:16px; flex-wrap:wrap;">
-        <button class="btn" onclick="closeCoinView()">← Back</button>
-        <strong id="cv-symbol">BTC/USDT</strong>
-        <span class="tag tag-blue" id="cv-exch">BYBIT</span>
-        <span class="mono" style="font-size:28px; font-weight:700;" id="cv-price">—</span>
-        <span class="mono" id="cv-change">—</span>
-        <button class="btn" id="cv-watch" onclick="toggleWatchList()">☆ Watchlist</button>
-      </div>
-      <div class="tv-chart" id="tv-chart"></div>
-      <div class="rsi-sidebar">
-        <div class="rsi-card"><h3>RSI vs MA (SMA 14 · live)</h3>
-          <div class="rsi-row"><span>15m</span><span class="text-green">▲ Above</span></div>
-          <div class="rsi-row"><span>30m</span><span class="text-red">▼ Below</span></div>
-          <div class="rsi-row"><span>1H</span><span class="text-green">▲ Above</span></div>
-          <div class="rsi-row"><span>4H</span><span class="text-amber">— Neutral</span></div>
+      <div class="cv-layout">
+        <div class="cv-left">
+          <div class="cv-header">
+            <div>
+              <div class="cv-title" id="cv-symbol">BTCUSDT</div>
+              <div style="font-size:12px; color:var(--muted); margin-bottom:8px;" id="cv-exch-name">Bybit perpetual</div>
+              <div style="display:flex; align-items:baseline;">
+                <span class="cv-price" id="cv-price">—</span>
+                <span class="cv-change" id="cv-change">—</span>
+              </div>
+            </div>
+            <div class="cv-actions">
+              <div style="text-align:right; margin-right:12px;">
+                <div style="font-size:10px; color:var(--muted);">24h volume</div>
+                <div style="font-weight:600; font-family:var(--mono);" id="cv-vol">—</div>
+              </div>
+              <button class="btn" id="cv-watch" onclick="toggleWatchList()">☆ Watchlist</button>
+              <button class="btn" onclick="closeCoinView()">✕ Close</button>
+            </div>
+          </div>
+          <div class="tv-chart" id="tv-chart"></div>
         </div>
-        <div class="rsi-card"><h3>Regime · 4H and higher</h3>
-          <div class="rsi-row"><span>4H</span><span id="cv-regime">—</span></div>
-          <div class="rsi-row"><span>1D</span><span class="text-muted">—</span></div>
-          <div class="rsi-row"><span>1W</span><span class="text-muted">—</span></div>
+        
+        <div class="cv-right">
+          <div class="rsi-card">
+            <div class="rsi-card-header"><span>RSI vs ITS MA</span><span>SMA 14 · live</span></div>
+            <div id="cv-rsi-ma-list"></div>
+            <div id="cv-rsi-warn" class="rsi-warn" style="display:none;"></div>
+          </div>
+          
+          <div class="rsi-card">
+            <div class="rsi-card-header"><span>RSI BY TIMEFRAME</span><span>live candle</span></div>
+            <div class="tf-grid" id="cv-rsi-grid"></div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-</div>
 
 <!-- SETTINGS MODAL -->
 <div class="modal-overlay" id="settings-modal" onclick="if(event.target===this)this.style.display='none'">
@@ -425,19 +456,34 @@ window.openCoin = (sym, exch) => {
   document.getElementById('scanner-view').style.display = 'none';
   document.getElementById('coin-view').style.display = 'block';
   
+  // Set basic info instantly from cache
+  document.getElementById('cv-symbol').innerText = sym;
+  document.getElementById('cv-exch-name').innerText = `${exch === 'BYBIT' ? 'Bybit' : 'Binance'} perpetual`;
+  
+  // Load TradingView Chart
   const ref = document.getElementById('tv-chart');
   ref.innerHTML = '';
   const s = document.createElement('script');
   s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
   s.async = true;
   s.innerHTML = JSON.stringify({
-    autosize: true, symbol: `${exch}:${sym}.P`, interval: '60', timezone: 'Etc/UTC',
+    autosize: true, symbol: `${exch}:${sym}.P`, interval: '60', timezone: 'Asia/Karachi',
     theme: uiState.theme, style: '1', locale: 'en', enable_publishing: false, allow_symbol_change: false,
-    studies: ['STD;RSI'], hide_side_toolbar: true, withdateranges: true, details: false
+    studies: ['STD;RSI'], hide_side_toolbar: false, withdateranges: true, details: false
   });
   ref.appendChild(s);
-  renderCoinView();
+
+  // Fetch full RSI data from backend
+  fetchCoinDetails(sym);
 };
+
+async function fetchCoinDetails(sym) {
+  try {
+    const res = await fetch(`/api/coin/${sym}`);
+    const data = await res.json();
+    renderCoinView(data);
+  } catch (e) { console.error('Failed to load coin details', e); }
+}
 window.closeCoinView = () => {
   uiState.selectedCoin = null;
   document.getElementById('coin-view').style.display = 'none';
