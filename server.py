@@ -660,6 +660,43 @@ def get_data():
 def trigger_scan():
     SCAN_EVENT.set()
     return {"status": "triggered"}
+@app.get("/api/coin/{symbol}")
+def get_coin_data(symbol: str):
+    with STATE_LOCK:
+        tk = next((t for t in STATE['tickers'] if t['symbol'] == symbol), None)
+    
+    if not tk:
+        return JSONResponse({"error": "Symbol not found"}, status_code=404)
+        
+    exchange = tk['exchange']
+    tfs = ['5m','15m','30m','1H','2H','4H','1D','1W']
+    klines = fetch_all_klines(symbol, exchange, tfs)
+    
+    rsi_data = {}
+    for tf in tfs:
+        candles = klines.get(tf, [])
+        if len(candles) >= 20:
+            closes = [c['close'] for c in candles]
+            r = wilder_rsi(closes) # Live RSI
+            # Calculate RSI MA (SMA 14 of RSI)
+            r_series = rsi_series(closes, 14)
+            ma = sum(r_series[-14:]) / 14 if len(r_series) >= 14 else None
+            
+            if r is not None and ma is not None:
+                rsi_data[tf] = {
+                    'rsi': round(r, 1),
+                    'ma': round(ma, 1),
+                    'above': r >= ma
+                }
+            else:
+                rsi_data[tf] = None
+        else:
+            rsi_data[tf] = None
+
+    return JSONResponse({
+        **tk,
+        "rsi": rsi_data
+    })    
 
 if __name__ == "__main__":
     import uvicorn
