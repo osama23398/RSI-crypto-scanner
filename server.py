@@ -287,7 +287,7 @@ def detect_magic(candles, tf, conf_candles):
     start_idx = max(period + 1, MAGIC_LOOKBACK)
 
     for i in range(start_idx, n):
-        # 1. Breakdown bar: fresh cross + red candle
+        # 1. Breakdown bar: fresh cross + red candle (Yellow Line)
         if rsi[i] is None or rsi[i] >= MAGIC_RSI_LEVEL: continue
         if i > 0 and rsi[i-1] is not None and rsi[i-1] < MAGIC_RSI_LEVEL: continue
         if candles[i]['close'] >= candles[i]['open']: continue
@@ -300,30 +300,23 @@ def detect_magic(candles, tf, conf_candles):
             if rsi[j] < mn: mn = rsi[j]
         if not run_ok: continue
 
-        # 3. FIND THE SHORT ZONE (PEAK CANDLE)
-        peak_high, peak_idx = -float('inf'), i - 1
-        lb_start = max(0, i - MAGIC_LOOKBACK) 
-        for k in range(lb_start, i):
-            if candles[k]['high'] > peak_high:
-                peak_high = candles[k]['high']
-                peak_idx = k
-        
-        peak_candle = candles[peak_idx]
-        top = peak_candle['high']
-        bot = peak_candle['low']
-        bp = peak_candle['close']  # bp is the close of the PEAK candle
+        # 3. THE EXACT ZONE (Green Line) - Previous candle of the breakdown
+        prev_candle = candles[i - 1]
+        top = prev_candle['high']
+        bot = prev_candle['low']
+        bp = candles[i]['close']  # Breakdown close
+        pt = prev_candle['ts']    # Peak timestamp is the zone timestamp
 
-        # Fallback for bot if peak candle is red
-        if peak_candle['close'] <= peak_candle['open']:
-            for k in range(peak_idx, max(0, peak_idx - 4), -1):
+        # Fallback: If the previous candle was red, find nearest prior bullish candle for the bot
+        if prev_candle['close'] <= prev_candle['open']:
+            for k in range(i - 1, max(0, i - 4), -1):
                 if candles[k]['close'] > candles[k]['open']:
                     bot = candles[k]['low']
                     break
                     
         if top <= bot: continue
-        pt = candles[peak_idx]['ts']
 
-        # 4. Confirmation on higher timeframe (>3 bars)
+        # 4. Confirmation on higher timeframe
         confirmed = False
         if conf_closed:
             count = 0
@@ -337,7 +330,7 @@ def detect_magic(candles, tf, conf_candles):
                 else: count = 0
         if not confirmed: continue
 
-        # 5. Grade
+        # 5. Grade (A or B based on higher TF)
         grade = 'B'
         if conf_closed:
             best_j = -1
@@ -347,8 +340,15 @@ def detect_magic(candles, tf, conf_candles):
             if best_j >= period and conf_rsi[best_j - period] is not None and conf_rsi[best_j - period] < MAGIC_RSI_LEVEL:
                 grade = 'A'
 
-        # 6. Diagnostics
+        # 6. Diagnostics (dp uses the 100-bar peak, but the zone is i-1)
+        peak_high = -float('inf')
+        lb_start = max(0, i - MAGIC_LOOKBACK) 
+        for k in range(lb_start, i):
+            if candles[k]['high'] > peak_high:
+                peak_high = candles[k]['high']
+                
         dp = ((peak_high - bp) / peak_high) * 100 if peak_high > 0 else 0
+        
         v3, c3, v20, c20 = 0, 0, 0, 0
         for k in range(i, min(i + 3, n)): v3 += candles[k]['volume']; c3 += 1
         for k in range(max(0, i - 20), i): v20 += candles[k]['volume']; c20 += 1
@@ -379,19 +379,17 @@ def detect_magic(candles, tf, conf_candles):
 
         dist = below_bot_pct if current_close < bot else abs(current_close - top) / top * 100
 
-        # 9. GENERATE NAZ NOTES (Age, Near-miss, Close)
+        # 9. NAZ Notes
         note = ''
         if 0 < below_bot_pct <= 2:
             note = f"📍 Close: {below_bot_pct:.1f}% from entry"
         else:
-            # Check if price came close to entry in the last few candles and dropped
             for k in range(max(i, n - 5), n):
                 d = abs(candles[k]['low'] - bot) / bot * 100
                 if d <= 0.5 and candles[k]['close'] > bot:
-                    note = f"⚠ Careful: price came within {d:.1f}% of our entry and dropped. Sellers could be weaker on the next return, so manage your trade with care."
+                    note = f"⚠ Careful: price came within {d:.1f}% of our entry and dropped."
                     break
         
-        # Check Age of the zone
         zone_age_days = int((int(time.time() * 1000) - candles[i]['ts']) / 86400000)
         if zone_age_days >= 6:
             age_str = f"⚠ Older zone ({zone_age_days} days) - be careful"
@@ -406,8 +404,9 @@ def detect_magic(candles, tf, conf_candles):
             'rsi_now': round(rsi[-1], 2) if rsi[-1] else 0, 
             'rsi_conf': round(rsi[i], 2)
         })
-    return out[-5:] # Return recent zones
-
+        
+    # Return ONLY the most recent valid zone to prevent UI spam
+    return out[-1:]
 def detect_oversold(candles, tf):
     if not candles or len(candles) < 20: return None
     closes = [c['close'] for c in candles]
