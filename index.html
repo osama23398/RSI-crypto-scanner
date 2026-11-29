@@ -95,9 +95,6 @@ tr:hover td { background: var(--hover); }
 .overlay-scroll { overflow-y: auto; height: calc(100vh - 48px); padding: 16px; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dropdown-search { position: absolute; top: 100%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; z-index: 50; display: none; }
-.overlay-scroll { overflow-y: auto; height: calc(100vh - 48px); padding: 16px; }
-.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.dropdown-search { position: absolute; top: 100%; left: 0; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; z-index: 50; display: none; }
 </style>
 </head>
 <body data-theme="dark">
@@ -168,6 +165,16 @@ tr:hover td { background: var(--hover); }
               <button class="btn" onclick="closeCoinView()">✕ Close</button>
             </div>
           </div>
+                    <!-- TIMEFRAME BUTTONS -->
+          <div style="display:flex; gap:8px; margin-bottom:12px;" id="cv-tf-bar">
+            <button class="btn" onclick="setCoinTF('15m')">15m</button>
+            <button class="btn" onclick="setCoinTF('30m')">30m</button>
+            <button class="btn" onclick="setCoinTF('1H')">1H</button>
+            <button class="btn" onclick="setCoinTF('4H')">4H</button>
+            <button class="btn" onclick="setCoinTF('1D')">1D</button>
+            <button class="btn" onclick="setCoinTF('1W')">1W</button>
+          </div>
+          <div class="tv-chart" id="tv-chart"></div>
           <div class="tv-chart" id="tv-chart"></div>
         </div>
         
@@ -415,21 +422,6 @@ function updateTopBar() {
     btn.innerText = 'Refresh now';
   }
 }
-
-function renderCoinView() {
-  const t = appState.tickers.find(x => x.symbol === uiState.selectedCoin.symbol) || {};
-  document.getElementById('cv-symbol').innerText = uiState.selectedCoin.symbol;
-  document.getElementById('cv-exch').innerText = uiState.selectedCoin.exchange || 'BYBIT';
-  document.getElementById('cv-price').innerText = t.last ? t.last.toFixed(4) : '—';
-  const chg = document.getElementById('cv-change');
-  chg.innerText = pct(t.change24h);
-  chg.className = t.change24h >= 0 ? 'text-green' : 'text-red';
-  document.getElementById('cv-regime').innerText = t.change24h >= 0 ? 'Neutral–bullish' : 'Neutral–bearish';
-  
-  const inWatch = uiState.watchlist.includes(uiState.selectedCoin.symbol);
-  document.getElementById('cv-watch').innerText = inWatch ? '★ Watchlist' : '☆ Watchlist';
-}
-
 // ==========================================
 // ACTIONS
 // ==========================================
@@ -451,12 +443,25 @@ window.toggleTheme = () => {
   document.getElementById('theme-btn').innerText = uiState.theme === 'dark' ? '☀︎' : '☾';
   localStorage.setItem('theme', uiState.theme);
 };
+let currentCoinTF = '15m'; // Default chart timeframe
+
+window.setCoinTF = (tf) => {
+  currentCoinTF = tf;
+  if (uiState.selectedCoin) openCoin(uiState.selectedCoin.symbol, uiState.selectedCoin.exchange);
+};
+
 window.openCoin = (sym, exch) => {
   uiState.selectedCoin = { symbol: sym, exchange: exch };
   document.getElementById('scanner-view').style.display = 'none';
   document.getElementById('coin-view').style.display = 'block';
   
-  // Set basic info instantly from cache
+  // Highlight active timeframe button
+  document.querySelectorAll('#cv-tf-bar .btn').forEach(btn => {
+    btn.style.background = btn.innerText === currentCoinTF ? 'var(--blue)' : 'var(--hover)';
+    btn.style.color = btn.innerText === currentCoinTF ? '#fff' : 'var(--text)';
+  });
+
+  // Set basic info instantly
   document.getElementById('cv-symbol').innerText = sym;
   document.getElementById('cv-exch-name').innerText = `${exch === 'BYBIT' ? 'Bybit' : 'Binance'} perpetual`;
   
@@ -466,8 +471,12 @@ window.openCoin = (sym, exch) => {
   const s = document.createElement('script');
   s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
   s.async = true;
+  
+  // Map our TF to TradingView TF
+  const tvMap = {'15m':'15', '30m':'30', '1H':'60', '4H':'240', '1D':'D', '1W':'W'};
+  
   s.innerHTML = JSON.stringify({
-    autosize: true, symbol: `${exch}:${sym}.P`, interval: '60', timezone: 'Asia/Karachi',
+    autosize: true, symbol: `${exch}:${sym}.P`, interval: tvMap[currentCoinTF] || '60', timezone: 'Asia/Karachi',
     theme: uiState.theme, style: '1', locale: 'en', enable_publishing: false, allow_symbol_change: false,
     studies: ['STD;RSI'], hide_side_toolbar: false, withdateranges: true, details: false
   });
@@ -483,6 +492,65 @@ async function fetchCoinDetails(sym) {
     const data = await res.json();
     renderCoinView(data);
   } catch (e) { console.error('Failed to load coin details', e); }
+}
+
+function renderCoinView(data) {
+  if (!data || data.error) return;
+  
+  // Update Header
+  document.getElementById('cv-price').innerText = data.last ? data.last.toFixed(4) : '—';
+  const chg = document.getElementById('cv-change');
+  chg.innerText = pct(data.change24h);
+  chg.className = data.change24h >= 0 ? 'text-green cv-change' : 'text-red cv-change';
+  document.getElementById('cv-vol').innerText = '$' + fmt(data.vol);
+  
+  const inWatch = uiState.watchlist.includes(data.symbol);
+  document.getElementById('cv-watch').innerText = inWatch ? '★ Watchlist' : '☆ Watchlist';
+
+  // Render RSI vs MA List
+  const maList = document.getElementById('cv-rsi-ma-list');
+  const tfs = ['15m', '30m', '1H', '4H'];
+  let belowCount = 0;
+  let maHtml = '';
+  
+  tfs.forEach(tf => {
+    const d = data.rsi[tf];
+    if (d) {
+      if (!d.above) belowCount++;
+      maHtml += `<div class="rsi-row">
+        <span style="color:var(--muted);">${tf}</span>
+        <span class="${d.above ? 'text-green' : 'text-red'}">${d.above ? '▲ Above' : '▼ Below'}</span>
+        <span>RSI ${d.rsi} / MA ${d.ma}</span>
+      </div>`;
+    } else {
+      maHtml += `<div class="rsi-row"><span>${tf}</span><span class="text-muted">—</span></div>`;
+    }
+  });
+  maList.innerHTML = maHtml;
+
+  // Warning Box
+  const warnBox = document.getElementById('cv-rsi-warn');
+  if (belowCount > 0) {
+    warnBox.style.display = 'block';
+    warnBox.innerText = `RSI is below its MA on ${tfs.filter(t => data.rsi[t] && !data.rsi[t].above).join(', ')}. Better to wait for longs until it crosses back above.`;
+  } else {
+    warnBox.style.display = 'none';
+  }
+
+  // Render RSI Grid
+  const grid = document.getElementById('cv-rsi-grid');
+  const allTfs = ['5m', '15m', '30m', '1H', '2H', '4H', '1D', '1W'];
+  grid.innerHTML = allTfs.map(tf => {
+    const d = data.rsi[tf];
+    if (!d) return `<div class="tf-box"><div class="tf-box-label">${tf}</div><div class="tf-box-val text-muted">—</div></div>`;
+    
+    const color = d.rsi < 30 ? 'text-green' : d.above ? 'text-green' : 'text-muted';
+    
+    return `<div class="tf-box" style="${d.rsi < 30 ? 'border-color:var(--green);' : ''}">
+      <div class="tf-box-label">${tf}</div>
+      <div class="tf-box-val ${color}">${Math.round(d.rsi)}</div>
+    </div>`;
+  }).join('');
 }
 window.closeCoinView = () => {
   uiState.selectedCoin = null;
