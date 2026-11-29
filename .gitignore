@@ -6,3 +6,5 @@ __pycache__/
 signals.json
 tracked.json
 auto_sync.sh
+new_naz_sample.json
+naz_mini.json
