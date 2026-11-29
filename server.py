@@ -493,28 +493,29 @@ def run_scan():
         calls = 0
         done = 0
 
-         def process_candidate(inst):
+        def process_candidate(inst):
             nonlocal calls
             try:
                 klines = fetch_all_klines(inst['symbol'], inst['exchange'], ALL_TFS)
                 calls += len(klines)
             except Exception as e:
-                 print(f"SCAN ERROR on {inst['symbol']}: {e}")
+                print(f"SCAN ERROR on {inst['symbol']}: {e}")
                 return
-is_magic_liquid = inst.get('vol', 0) >= MAGIC_MIN_VOL 
-if is_magic_liquid:
-            for tf in MAGIC_TFS:
-                if len(klines.get(tf, [])) >= 110:
-                    conf = klines.get(CONF_TF.get(tf))
-                    ms = detect_magic(klines[tf], tf, conf)
-                    for m in ms:
-                        m['change24h'] = inst['change']
-                        # If the zone is active (no bk), add to Magical Shorts
-                        if m['bk'] is None:
-                            magic.append({**inst, 'tf': tf, **m})
-                        # If the zone has a result (completed), add to Short Results (magicrec)
-                        elif m['r'] is not None and m['r']['tp'] > 0:
-                            magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
+
+            # Check Liquidity for Magical Shorts ($5M+)
+            is_magic_liquid = inst.get('vol', 0) >= MAGIC_MIN_VOL 
+            
+            if is_magic_liquid:
+                for tf in MAGIC_TFS:
+                    if len(klines.get(tf, [])) >= 110:
+                        conf = klines.get(CONF_TF.get(tf))
+                        ms = detect_magic(klines[tf], tf, conf)
+                        for m in ms:
+                            m['change24h'] = inst['change']
+                            if m['bk'] is None:
+                                magic.append({**inst, 'tf': tf, **m})
+                            elif m['r'] is not None and m['r']['tp'] > 0:
+                                magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
 
             for tf in OVERSOLD_TFS:
                 if len(klines.get(tf, [])) >= 20:
