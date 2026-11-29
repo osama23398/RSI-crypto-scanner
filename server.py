@@ -22,12 +22,10 @@ MAGIC_RSI_LEVEL = 30
 MAGIC_CONF_BARS = 3
 OVERSOLD_TFS = ['5m','15m','30m','45m','1H','2H','4H']
 RETEST_TFS = ['3m','5m','15m','30m','45m','1H','4H']
-# Change from 16 to 3 or 4. 
-# This spaces out the requests enough to stay under the radar.
 CONCURRENCY = 10 
 SCAN_INTERVAL_SEC = 180
 MAX_SYMBOLS = 2000
-MIN_VOL = 0  # Let the frontend UI handle the volume filtering
+MIN_VOL = 0
 MAGIC_MIN_VOL = 1000000
 
 TF_BYBIT = {'3m':'3','5m':'5','15m':'15','30m':'30','1H':'60','2H':'120','4H':'240','6H':'360','12H':'720','1D':'D','1W':'W'}
@@ -38,7 +36,6 @@ EXCLUDED_SYMBOLS = {'QQQUSDT','XAUUSDT','XAGUSDT','CLUSDT','EURUSDT','GBPUSDT','
 COMM_SYMBOLS = ['QQQUSDT','XAUUSDT','XAGUSDT','CLUSDT']
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TRACKED_FILE = os.path.join(BASE_DIR, 'tracked.json')
 RANKS_FILE = os.path.join(BASE_DIR, 'ranks.json')
 SIGNALS_FILE = os.path.join(BASE_DIR, 'signals.json')
 
@@ -59,31 +56,25 @@ STATE = {
 }
 STATE_LOCK = threading.Lock()
 SCAN_EVENT = threading.Event()
-TRACKED_ZONES = []
-KLINE_CACHE = {}   # <--- ADD THIS LINE
+KLINE_CACHE = {}
+
 # ==========================================
 # SAFE CONVERSION HELPERS
 # ==========================================
 def safe_float(val, default=0.0):
-    if val is None:
-        return default
+    if val is None: return default
     try:
         if isinstance(val, str):
             val = val.strip()
-            if not val:
-                return default
+            if not val: return default
         f = float(val)
-        if math.isnan(f) or math.isinf(f):
-            return default
+        if math.isnan(f) or math.isinf(f): return default
         return f
-    except (ValueError, TypeError):
-        return default
+    except (ValueError, TypeError): return default
 
 def safe_int(val, default=0):
-    try:
-        return int(safe_float(val, default))
-    except (ValueError, TypeError):
-        return default
+    try: return int(safe_float(val, default))
+    except (ValueError, TypeError): return default
 
 # ==========================================
 # MATH ENGINE
@@ -133,7 +124,6 @@ def normalize_base(base):
 session = requests.Session()
 session.headers.update({'User-Agent': 'Mozilla/5.0'})
 
-# Add these 3 lines near the top of server.py (under CONCURRENCY)
 MAX_RPS = 40
 RATE_LOCK = threading.Lock()
 RATE_STATE = {'count': 0, 'window_start': time.time()}
@@ -143,18 +133,14 @@ def fetch_json(url, timeout=12, max_retries=3):
     for attempt in range(max_retries):
         with RATE_LOCK:
             now = time.time()
-            # Reset counter if 1 second has passed
             if now - RATE_STATE['window_start'] >= 1.0:
                 RATE_STATE['count'] = 0
                 RATE_STATE['window_start'] = now
-            
-            # If we hit 40 requests, sleep until the next second
             if RATE_STATE['count'] >= MAX_RPS:
                 sleep_time = 1.0 - (now - RATE_STATE['window_start'])
                 if sleep_time > 0: time.sleep(sleep_time)
                 RATE_STATE['count'] = 0
                 RATE_STATE['window_start'] = time.time()
-            
             RATE_STATE['count'] += 1
 
         try:
@@ -162,9 +148,7 @@ def fetch_json(url, timeout=12, max_retries=3):
             if r.status_code == 200:
                 return r.json()
             elif r.status_code == 429:
-                sleep_time = (2 ** attempt) + 1
-                print(f"Rate limited by {url.split('/')[2]}. Sleeping {sleep_time}s...")
-                time.sleep(sleep_time)
+                time.sleep((2 ** attempt) + 1)
             else:
                 break
         except Exception:
@@ -180,14 +164,10 @@ def bybit_tickers():
     d = fetch_json('https://api.bybit.com/v5/market/tickers?category=linear')
     if not d or 'result' not in d: return []
     return [{
-        'symbol': t['symbol'],
-        'last': safe_float(t.get('lastPrice')),
-        'change24h': safe_float(t.get('price24hPcnt')) * 100,
-        'vol': safe_float(t.get('turnover24h')),
-        'funding': safe_float(t.get('fundingRate')),
-        'nextFunding': safe_int(t.get('nextFundingTime')),
-        'mark': safe_float(t.get('markPrice')),
-        'exchange': 'BYBIT'
+        'symbol': t['symbol'], 'last': safe_float(t.get('lastPrice')),
+        'change24h': safe_float(t.get('price24hPcnt')) * 100, 'vol': safe_float(t.get('turnover24h')),
+        'funding': safe_float(t.get('fundingRate')), 'nextFunding': safe_int(t.get('nextFundingTime')),
+        'mark': safe_float(t.get('markPrice')), 'exchange': 'BYBIT'
     } for t in d['result'].get('list', [])]
 
 def bybit_klines(symbol, tf, limit=1000):
@@ -196,12 +176,8 @@ def bybit_klines(symbol, tf, limit=1000):
     d = fetch_json(f'https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval={iv}&limit={limit}')
     if not d or 'result' not in d: return []
     return [{
-        'ts': safe_int(k[0]),
-        'open': safe_float(k[1]),
-        'high': safe_float(k[2]),
-        'low': safe_float(k[3]),
-        'close': safe_float(k[4]),
-        'volume': safe_float(k[5])
+        'ts': safe_int(k[0]), 'open': safe_float(k[1]), 'high': safe_float(k[2]),
+        'low': safe_float(k[3]), 'close': safe_float(k[4]), 'volume': safe_float(k[5])
     } for k in reversed(d['result'].get('list', []))]
 
 def binance_instruments():
@@ -213,24 +189,15 @@ def binance_tickers():
     d = fetch_json('https://fapi.binance.com/fapi/v1/ticker/24hr')
     if not d: return []
     return [{
-        'symbol': t['symbol'],
-        'last': safe_float(t.get('lastPrice')),
-        'change24h': safe_float(t.get('priceChangePercent')),
-        'vol': safe_float(t.get('quoteVolume')),
-        'funding': None,
-        'nextFunding': None,
-        'mark': safe_float(t.get('lastPrice')),
-        'exchange': 'BINANCE'
+        'symbol': t['symbol'], 'last': safe_float(t.get('lastPrice')), 'change24h': safe_float(t.get('priceChangePercent')),
+        'vol': safe_float(t.get('quoteVolume')), 'funding': None, 'nextFunding': None,
+        'mark': safe_float(t.get('lastPrice')), 'exchange': 'BINANCE'
     } for t in d if t.get('symbol', '').endswith('USDT')]
 
 def binance_funding():
     d = fetch_json('https://fapi.binance.com/fapi/v1/premiumIndex')
     if not d: return {}
-    return {x['symbol']: {
-        'funding': safe_float(x.get('lastFundingRate')),
-        'nextFunding': safe_int(x.get('nextFundingTime')),
-        'mark': safe_float(x.get('markPrice'))
-    } for x in d if x.get('symbol')}
+    return {x['symbol']: {'funding': safe_float(x.get('lastFundingRate')), 'nextFunding': safe_int(x.get('nextFundingTime')), 'mark': safe_float(x.get('markPrice'))} for x in d if x.get('symbol')}
 
 def binance_klines(symbol, tf, limit=1000):
     iv = TF_BINANCE.get(tf)
@@ -238,12 +205,8 @@ def binance_klines(symbol, tf, limit=1000):
     d = fetch_json(f'https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval={iv}&limit={limit}')
     if not d: return []
     return [{
-        'ts': safe_int(k[0]),
-        'open': safe_float(k[1]),
-        'high': safe_float(k[2]),
-        'low': safe_float(k[3]),
-        'close': safe_float(k[4]),
-        'volume': safe_float(k[5])
+        'ts': safe_int(k[0]), 'open': safe_float(k[1]), 'high': safe_float(k[2]),
+        'low': safe_float(k[3]), 'close': safe_float(k[4]), 'volume': safe_float(k[5])
     } for k in d]
 
 def resample_45m(c15):
@@ -260,7 +223,6 @@ def resample_45m(c15):
     return [buckets[k] for k in sorted(buckets.keys())]
 
 def get_cg_ranks():
-    # Cache for 6 hours to prevent unnecessary calls
     if os.path.exists(RANKS_FILE) and time.time() - os.path.getmtime(RANKS_FILE) < 21600:
         try:
             with open(RANKS_FILE, 'r') as f: return json.load(f)
@@ -268,55 +230,39 @@ def get_cg_ranks():
     ranks = {}
     try:
         for p in range(1, 7):
-            url = f'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page={p}&sparkline=false'
-            d = fetch_json(url)
+            d = fetch_json(f'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page={p}&sparkline=false')
             if not d: break
             for c in d: ranks[c['symbol'].upper()] = c['market_cap_rank']
             if len(d) < 250: break
-            # Sleep for 3 seconds between pages to guarantee we never hit the rate limit
             time.sleep(3) 
         with open(RANKS_FILE, 'w') as f: json.dump(ranks, f)
-    except Exception as e: 
-        print(f"CoinGecko Rank Error: {e}")
+    except: pass
     return ranks
 
 def fetch_all_klines(symbol, exchange, tfs):
     out = {}
     now = time.time() * 1000
-    
     for tf in tfs:
         cache_key = f"{symbol}_{exchange}_{tf}"
-        
-        # Determine how long we can safely cache this timeframe
-        if tf == '45m':
-            ttl = 900000  # Cache 45m for 15 mins
-        else:
-            # Cache for half the timeframe duration (e.g., 1H caches for 30 mins)
-            # But minimum 60 seconds so we don't spam 3m/5m charts
-            ttl = max(TF_MS[tf] * 0.5, 60000) 
-            
+        ttl = 900000 if tf == '45m' else max(TF_MS[tf] * 0.5, 60000)
         if cache_key in KLINE_CACHE:
             cached_time, cached_data = KLINE_CACHE[cache_key]
             if (now - cached_time) < ttl:
                 out[tf] = cached_data
-                continue # Skip fetching, use cache
-                
-        # If no cache or expired, fetch from API
+                continue
         try:
             if tf == '45m':
                 c15 = bybit_klines(symbol, '15m', 240) if exchange == 'BYBIT' else binance_klines(symbol, '15m', 240)
                 data = resample_45m(c15)
             else:
                 data = bybit_klines(symbol, tf) if exchange == 'BYBIT' else binance_klines(symbol, tf)
-                
             KLINE_CACHE[cache_key] = (now, data)
             out[tf] = data
-        except:
-            out[tf] = []
-            
+        except: out[tf] = []
     return out
+
 # ==========================================
-# STRATEGIES
+# STRATEGIES (UPDATED MAGIC DETECTION)
 # ==========================================
 def detect_magic(candles, tf, conf_candles):
     if tf not in MAGIC_TFS or not candles or len(candles) < 110: return []
@@ -341,12 +287,10 @@ def detect_magic(candles, tf, conf_candles):
     start_idx = max(period + 1, MAGIC_LOOKBACK)
 
     for i in range(start_idx, n):
-        # 1. Breakdown bar: fresh cross + red candle
         if rsi[i] is None or rsi[i] >= MAGIC_RSI_LEVEL: continue
         if i > 0 and rsi[i-1] is not None and rsi[i-1] < MAGIC_RSI_LEVEL: continue
         if candles[i]['close'] >= candles[i]['open']: continue
 
-        # 2. Run gate (3 bars for 15m/1H, 2 for others)
         run_ok, mn = True, float('inf')
         for j in range(i, i + req):
             if j >= n or rsi[j] is None or rsi[j] >= MAGIC_RSI_LEVEL:
@@ -354,10 +298,9 @@ def detect_magic(candles, tf, conf_candles):
             if rsi[j] < mn: mn = rsi[j]
         if not run_ok: continue
 
-        # 3. FIND THE SHORT ZONE (LAST HIGH) 
-        # Look back 20 bars before the breakdown to find the highest peak
+        # FIX 1: The Zone is the Absolute Peak (pt), NOT the candle before i
         peak_high, peak_idx = -float('inf'), i - 1
-        lb_start = max(0, i - 20) 
+        lb_start = max(0, i - MAGIC_LOOKBACK) 
         for k in range(lb_start, i):
             if candles[k]['high'] > peak_high:
                 peak_high = candles[k]['high']
@@ -366,8 +309,9 @@ def detect_magic(candles, tf, conf_candles):
         peak_candle = candles[peak_idx]
         top = peak_candle['high']
         bot = peak_candle['low']
+        bp = peak_candle['close'] # FIX 2: bp is the close of the PEAK candle
 
-        # Fallback: If the peak candle was red, find nearest prior bullish candle for the bot
+        # FIX 3: Fallback applies to peak candle if it was red
         if peak_candle['close'] <= peak_candle['open']:
             for k in range(peak_idx, max(0, peak_idx - 4), -1):
                 if candles[k]['close'] > candles[k]['open']:
@@ -375,10 +319,9 @@ def detect_magic(candles, tf, conf_candles):
                     break
                     
         if top <= bot: continue
-        bp = candles[i]['close']
         pt = candles[peak_idx]['ts']
 
-        # 4. Confirmation on higher timeframe
+        # Confirmation
         confirmed = False
         if conf_closed:
             count = 0
@@ -392,7 +335,7 @@ def detect_magic(candles, tf, conf_candles):
                 else: count = 0
         if not confirmed: continue
 
-        # 5. Grade (A or B based on higher TF)
+        # Grade
         grade = 'B'
         if conf_closed:
             best_j = -1
@@ -402,30 +345,48 @@ def detect_magic(candles, tf, conf_candles):
             if best_j >= period and conf_rsi[best_j - period] is not None and conf_rsi[best_j - period] < MAGIC_RSI_LEVEL:
                 grade = 'A'
 
-        # 6. Diagnostics
+        # Diagnostics
         dp = ((peak_high - bp) / peak_high) * 100 if peak_high > 0 else 0
         v3, c3, v20, c20 = 0, 0, 0, 0
         for k in range(i, min(i + 3, n)): v3 += candles[k]['volume']; c3 += 1
         for k in range(max(0, i - 20), i): v20 += candles[k]['volume']; c20 += 1
         vr = (v3 / c3) / (v20 / c20) if c3 > 0 and c20 > 0 and v20 > 0 else 0
 
-        # 7. Safety Filters (Invalidate if price went back up, or dropped >5% past the zone)
+        # FIX 4: Forward scan for Retest (tt), Invalidation (bk), and Results (r)
+        tt, bk, max_dd = None, None, 0.0
+        for j in range(i + req, n):
+            c = candles[j]
+            if c['close'] > top:
+                bk = c['ts']
+                break
+            if tt is None and c['low'] <= top and c['close'] >= bot:
+                tt = c['ts']
+            if c['low'] < bot:
+                dd = ((bot - c['low']) / bot) * 100
+                if dd > max_dd: max_dd = dd
+
+        r_obj = None
+        if bk:
+            tp = 3 if max_dd >= 5 else 2 if max_dd >= 3 else 1 if max_dd >= 1 else 0
+            r_obj = {'tp': tp, 'sl': bk, 'dd': round(max_dd, 2)}
+
+        # Safety filters
         if current_close > top: continue
         below_bot_pct = ((bot - current_close) / bot * 100) if current_close < bot else 0
         if below_bot_pct > 5: continue
-
         dist = below_bot_pct if current_close < bot else abs(current_close - top) / top * 100
 
         out.append({
-            't': candles[i]['ts'], 'cf': candles[min(i + req - 1, n - 1)]['ts'],
+            't': candles[i]['ts'], 'cf': candles[i + req - 1]['ts'],
             'pt': pt, 'top': top, 'bot': bot, 'bp': bp, 'mn': mn,
-            'g': grade, 'grade': grade, 'tt': None, 'bk': None, 'r': None,
+            'g': grade, 'grade': grade, 'tt': tt, 'bk': bk, 'r': r_obj,
             'dp': round(dp, 2), 'vr': round(vr, 2), 'dist': round(dist, 2),
             'live': live, 'drop': round(dp, 2), 'spike': round(vr, 2), 'note': '',
             'rsi_now': round(rsi[-1], 2) if rsi[-1] else 0, 
-            'rsi_conf': round(rsi[i], 2)
+            'rsi_conf': round(rsi[i], 2),
+            'change24h': 0 # will be populated by ticker
         })
-    return out[-1:]
+    return out[-5:] # Return last 5 to match NAZ density
 
 def detect_oversold(candles, tf):
     if not candles or len(candles) < 20: return None
@@ -462,51 +423,38 @@ def detect_retest(candles, tf):
 # SCAN WORKER
 # ==========================================
 def run_scan():
-    global TRACKED_ZONES
     with STATE_LOCK:
         STATE['loading'] = True
         STATE['progress'] = 0
 
     try:
         with ThreadPoolExecutor(max_workers=10) as ex:
-            f_ins = ex.submit(bybit_instruments)
-            f_ins2 = ex.submit(binance_instruments)
-            f_tk = ex.submit(bybit_tickers)
-            f_tk2 = ex.submit(binance_tickers)
-            f_fund = ex.submit(binance_funding)
-            f_cg = ex.submit(get_cg_ranks)
+            f_ins, f_ins2 = ex.submit(bybit_instruments), ex.submit(binance_instruments)
+            f_tk, f_tk2 = ex.submit(bybit_tickers), ex.submit(binance_tickers)
+            f_fund, f_cg = ex.submit(binance_funding), ex.submit(get_cg_ranks)
 
             by_ins, bn_ins = f_ins.result(), f_ins2.result()
             by_tk, bn_tk = f_tk.result(), f_tk2.result()
             bn_fund, cg = f_fund.result(), f_cg.result()
-        tk_map = {}
-        # 1. Load Binance tickers first
-        for t in bn_tk:
-            if t['symbol'] in bn_fund: 
-                t.update(bn_fund[t['symbol']])
-            tk_map[t['symbol']] = t
             
-        # 2. Load Bybit tickers ONLY if the coin doesn't exist on Binance
+        tk_map = {}
+        for t in bn_tk:
+            if t['symbol'] in bn_fund: t.update(bn_fund[t['symbol']])
+            tk_map[t['symbol']] = t
         for t in by_tk:
-            if t['symbol'] not in tk_map:
-                tk_map[t['symbol']] = t
+            if t['symbol'] not in tk_map: tk_map[t['symbol']] = t
 
         with STATE_LOCK: STATE['tickers'] = list(tk_map.values())
-
         comm = [{'symbol': s, **tk_map.get(s, {})} for s in COMM_SYMBOLS if s in tk_map and tk_map[s].get('last')]
         with STATE_LOCK: STATE['commodities'] = comm
 
         seen, dedup = set(), []
-        # 1. Add Binance USDT.P instruments first
         for i in bn_ins:
             if i['symbol'] not in seen:
-                seen.add(i['symbol']); 
-                dedup.append(i)
-        # 2. Add Bybit USDT.P instruments ONLY if not already on Binance
+                seen.add(i['symbol']); dedup.append(i)
         for i in by_ins:
             if i['symbol'] not in seen:
-                seen.add(i['symbol']); 
-                dedup.append(i)
+                seen.add(i['symbol']); dedup.append(i)
 
         raw_cands = []
         for i in dedup:
@@ -531,7 +479,6 @@ def run_scan():
                 klines = fetch_all_klines(inst['symbol'], inst['exchange'], ALL_TFS)
                 calls += len(klines)
             except Exception as e:
-                print(f"SCAN ERROR on {inst['symbol']}: {e}")
                 return
 
             for tf in MAGIC_TFS:
@@ -539,14 +486,13 @@ def run_scan():
                     conf = klines.get(CONF_TF.get(tf))
                     ms = detect_magic(klines[tf], tf, conf)
                     for m in ms:
-                        # Check if this zone was retested in our tracked database
-                        tracked_match = next((z for z in TRACKED_ZONES if z['sym'] == inst['symbol'] and z['tf'] == tf and z['t'] == m['t']), None)
-                        if tracked_match and tracked_match.get('retested'):
-                            m['tt'] = tracked_match.get('ts') # Show retest timestamp
-                            
-                        magic.append({**inst, 'tf': tf, **m})
-                        if not tracked_match:
-                            TRACKED_ZONES.append({'sym': inst['symbol'], 'tf': tf, 'top': m['top'], 'bot': m['bot'], 't': m['t'], 'ts': int(time.time()*1000), 'tp': 0, 'dd': 0, 'done': False})
+                        m['change24h'] = inst['change']
+                        # If the zone is active (no bk), add to Magical Shorts
+                        if m['bk'] is None:
+                            magic.append({**inst, 'tf': tf, **m})
+                        # If the zone has a result (completed), add to Short Results (magicrec)
+                        elif m['r'] is not None and m['r']['tp'] > 0:
+                            magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
 
             for tf in OVERSOLD_TFS:
                 if len(klines.get(tf, [])) >= 20:
@@ -568,24 +514,6 @@ def run_scan():
                 done += 1
                 with STATE_LOCK: STATE['progress'] = int(done / len(candidates) * 100)
 
-        # Update Tracked Zones
-        for z in TRACKED_ZONES:
-            if z['done']: continue
-            t = tk_map.get(z['sym'])
-            if not t: continue
-            if not z.get('retested') and z['bot'] <= t['last'] <= z['top']: z['retested'] = True
-            if z.get('retested'):
-                dd = (z['bot'] - t['last']) / z['bot'] * 100
-                if dd > z['dd']: z['dd'] = dd
-                if t['last'] > z['top']: z['done'] = True
-                elif dd >= 1: z['tp'] = max(z['tp'], 3 if dd >= 5 else 2 if dd >= 3 else 1)
-
-        magicrec = [{'symbol': z['sym'], 'sym': z['sym'], 'exchange': 'BYBIT', 'tf': z['tf'], **z} for z in TRACKED_ZONES if z.get('retested') and not z['done'] and z['tp'] > 0]
-        TRACKED_ZONES = [z for z in TRACKED_ZONES if not z['done']][-200:]
-
-        with open(TRACKED_FILE, 'w') as f: json.dump(TRACKED_ZONES, f)
-
-        # Fetch Alts
         movers = sorted([{'symbol': c['symbol'], 'exchange': c['exchange'], 'vol': c['vol'], 'chg': c.get('change', 0)} for c in candidates if c['vol'] >= 2000000], key=lambda x: x['chg'], reverse=True)
         bull_c, bear_c = movers[:15], movers[-15:][::-1]
 
@@ -598,7 +526,6 @@ def run_scan():
         bull_r = [get_alt_rsi(c) for c in bull_c]
         bear_r = [get_alt_rsi(c) for c in bear_c]
 
-        # Save Signals for OpenClaw
         signals_out = {
             'timestamp': int(time.time() * 1000),
             'magic': [{k: v for k, v in m.items() if k != 'ticker'} for m in magic[:20]],
@@ -625,11 +552,6 @@ def run_scan():
         with STATE_LOCK: STATE['loading'] = False
 
 def scan_loop():
-    global TRACKED_ZONES
-    if os.path.exists(TRACKED_FILE):
-        try:
-            with open(TRACKED_FILE, 'r') as f: TRACKED_ZONES = json.load(f)
-        except: pass
     while True:
         run_scan()
         SCAN_EVENT.wait(timeout=SCAN_INTERVAL_SEC)
@@ -647,10 +569,7 @@ def startup_event():
 
 @app.get("/")
 def serve_index(): 
-    return FileResponse(
-        os.path.join(BASE_DIR, 'index.html'), 
-        headers={"Cache-Control": "no-cache, no-store, must-revalidate, max-age=0"}
-    )
+    return FileResponse(os.path.join(BASE_DIR, 'index.html'), headers={"Cache-Control": "no-cache, no-store, must-revalidate, max-age=0"})
 
 @app.get("/api/data")
 def get_data():
@@ -660,43 +579,33 @@ def get_data():
 def trigger_scan():
     SCAN_EVENT.set()
     return {"status": "triggered"}
+
 @app.get("/api/coin/{symbol}")
 def get_coin_data(symbol: str):
     with STATE_LOCK:
         tk = next((t for t in STATE['tickers'] if t['symbol'] == symbol), None)
-    
-    if not tk:
-        return JSONResponse({"error": "Symbol not found"}, status_code=404)
+    if not tk: return JSONResponse({"error": "Symbol not found"}, status_code=404)
         
-    exchange = tk['exchange']
     tfs = ['5m','15m','30m','1H','2H','4H','1D','1W']
-    klines = fetch_all_klines(symbol, exchange, tfs)
-    
+    klines = fetch_all_klines(symbol, tk['exchange'], tfs)
     rsi_data = {}
+    
     for tf in tfs:
         candles = klines.get(tf, [])
         if len(candles) >= 20:
             closes = [c['close'] for c in candles]
-            r = wilder_rsi(closes) # Live RSI
-            # Calculate RSI MA (SMA 14 of RSI)
+            r = wilder_rsi(closes)
             r_series = rsi_series(closes, 14)
             ma = sum(r_series[-14:]) / 14 if len(r_series) >= 14 else None
             
             if r is not None and ma is not None:
-                rsi_data[tf] = {
-                    'rsi': round(r, 1),
-                    'ma': round(ma, 1),
-                    'above': r >= ma
-                }
+                rsi_data[tf] = {'rsi': round(r, 1), 'ma': round(ma, 1), 'above': r >= ma}
             else:
                 rsi_data[tf] = None
         else:
             rsi_data[tf] = None
 
-    return JSONResponse({
-        **tk,
-        "rsi": rsi_data
-    })    
+    return JSONResponse({**tk, "rsi": rsi_data})    
 
 if __name__ == "__main__":
     import uvicorn
