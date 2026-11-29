@@ -26,7 +26,7 @@ CONCURRENCY = 10
 SCAN_INTERVAL_SEC = 180
 MAX_SYMBOLS = 2000
 MIN_VOL = 0
-MAGIC_MIN_VOL = 1000000
+MAGIC_MIN_VOL = 5000000
 
 TF_BYBIT = {'3m':'3','5m':'5','15m':'15','30m':'30','1H':'60','2H':'120','4H':'240','6H':'360','12H':'720','1D':'D','1W':'W'}
 TF_BINANCE = {'3m':'3m','5m':'5m','15m':'15m','30m':'30m','1H':'1h','2H':'2h','4H':'4h','6H':'6h','12H':'12h','1D':'1d','1W':'1w'}
@@ -498,8 +498,10 @@ def run_scan():
                 klines = fetch_all_klines(inst['symbol'], inst['exchange'], ALL_TFS)
                 calls += len(klines)
             except Exception as e:
+                 print(f"SCAN ERROR on {inst['symbol']}: {e}")
                 return
-
+is_magic_liquid = inst.get('vol', 0) >= MAGIC_MIN_VOL 
+if is_magic_liquid:
             for tf in MAGIC_TFS:
                 if len(klines.get(tf, [])) >= 110:
                     conf = klines.get(CONF_TF.get(tf))
