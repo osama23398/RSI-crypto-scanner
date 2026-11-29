@@ -407,6 +407,7 @@ def detect_magic(candles, tf, conf_candles):
         
     # Return ONLY the most recent valid zone to prevent UI spam
     return out[-1:]
+    
 def detect_oversold(candles, tf):
     if not candles or len(candles) < 20: return None
     closes = [c['close'] for c in candles]
