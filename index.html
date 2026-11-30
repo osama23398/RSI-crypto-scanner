@@ -196,11 +196,26 @@ tr:hover td { background: var(--hover); }
 <!-- SETTINGS MODAL -->
 <div class="modal-overlay" id="settings-modal" onclick="if(event.target===this)this.style.display='none'">
   <div class="modal">
-    <h2>Settings</h2>
-    <p class="text-muted" style="margin-bottom:16px;">Settings are managed on the backend VPS.</p>
-    <div style="display:flex;gap:8px;justify-content:flex-end;">
-      <button class="btn" onclick="document.getElementById('settings-modal').style.display='none'">Close</button>
-    </div>
+<h2>Settings</h2>
+<div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px;">
+  <div>
+    <label style="font-size:11px; color:var(--muted);">Oversold below</label>
+    <input type="number" id="set-os1" class="form-control" value="30">
+  </div>
+  <div></div>
+  <div>
+    <label style="font-size:11px; color:var(--muted);">Strongly oversold below</label>
+    <input type="number" id="set-os2" class="form-control" value="25">
+  </div>
+  <div>
+    <label style="font-size:11px; color:var(--muted);">Extremely oversold below</label>
+    <input type="number" id="set-os3" class="form-control" value="20">
+  </div>
+</div>
+<div style="display:flex; justify-content:flex-end; gap:8px; margin-top:24px;">
+  <button class="btn" onclick="document.getElementById('settings-modal').style.display='none'">Close</button>
+  <button class="btn btn-primary" onclick="saveSettings()">Save</button>
+</div>
   </div>
 </div>
 
@@ -605,6 +620,19 @@ window.exportCSV = () => {
   a.download = `naz_${uiState.tab}_${new Date().toISOString().slice(0,10)}.csv`;
   a.click();
 };
+  async function saveSettings() {
+  const os1 = parseInt(document.getElementById('set-os1').value);
+  const os2 = parseInt(document.getElementById('set-os2').value);
+  const os3 = parseInt(document.getElementById('set-os3').value);
+  
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ os1, os2, os3 })
+  });
+  document.getElementById('settings-modal').style.display='none';
+  triggerScan(); // Rescan with new settings
+}
 
 // ==========================================
 // INITIALIZATION & EVENT LISTENERS
