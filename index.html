@@ -330,7 +330,7 @@ function renderTable() {
 
   const th = (k,l) => `<th onclick="setSort('${k}')">${l}${uiState.sort.key===k?(uiState.sort.dir===1?' ▲':' ▼'):''}</th>`;
 
-  // 1. RENDER HEADERS
+   // 1. RENDER HEADERS
   if (uiState.tab === 'magic') {
     head.innerHTML = `<tr>
       ${th('rank','Rank')}${th('symbol','Symbol')}${th('tf','TF')}${th('bot','Short Zone (Last High)')}
@@ -347,25 +347,7 @@ function renderTable() {
     </tr>`;
   } else if (uiState.tab === 'oversold') {
     // ... (leave the rest as is) ...
-    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('tf','TF')}${th('r','RSI')}${th('tier','Tier')}${th('r','Dist. 50')}${th('vol','Vol24h')}</tr>`;
-  } else if (uiState.tab === 'retest') {
-    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('tf','TF')}${th('rsi','RSI')}${th('stage','Stage')}${th('bars','Bars>70')}${th('vol','Vol24h')}</tr>`;
-  } else if (uiState.tab === 'funding') {
-    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('rate','Rate')}${th('next','Next')}${th('mark','Mark')}${th('vol','Vol24h')}</tr>`;
-  } else if (uiState.tab === 'magicrec') {
-    head.innerHTML = `<tr><th>Symbol</th><th>TF</th><th>TP</th><th>Max Drop</th><th>Status</th></tr>`;
-  }
-
-  // 2. RENDER BODY
-  if (!rows.length) {
-    empty.style.display = 'flex';
-    body.innerHTML = '';
-  } else {
-    empty.style.display = 'none';
     
-    body.innerHTML = rows.map(r => {
-      const sym = r.symbol || r.sym;
-      
   // 2. RENDER BODY
   if (!rows.length) {
     empty.style.display = 'flex';
