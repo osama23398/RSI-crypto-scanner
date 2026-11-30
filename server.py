@@ -10,7 +10,7 @@ from fastapi import FastAPI, BackgroundTasks
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from concurrent.futures import ThreadPoolExecutor, as_completed
-
+from pydantic import BaseModel  # <--- YE LINE YAHAN ADD KAREIN
 # ==========================================
 # CONFIGURATION
 # ==========================================
@@ -53,6 +53,12 @@ STATE = {
     'nextScanTs': None,
     'loading': False,
     'progress': 0
+    # ... existing state ...
+    'settings': {
+        'os1': 30, # Oversold
+        'os2': 25, # Strongly oversold
+        'os3': 20  # Extremely oversold
+    }
 }
 STATE_LOCK = threading.Lock()
 SCAN_EVENT = threading.Event()
@@ -419,6 +425,9 @@ def detect_oversold(candles, tf):
     val = r if is_closed else rl
     tier = 'OS3' if val < 20 else 'OS2' if val <= 25 else 'OS1'
     return {'r': r, 'rl': rl, 'tier': tier}
+    val = r if is_closed else rl
+    tier = 'OS3' if val < settings['os3'] else 'OS2' if val <= settings['os2'] else 'OS1' if val < settings['os1'] else None
+    return {'r': r, 'rl': rl, 'tier': tier} if tier else None
 
 def detect_retest(candles, tf):
     if not candles or len(candles) < 20: return None
@@ -630,6 +639,27 @@ def get_coin_data(symbol: str):
 
     return JSONResponse({**tk, "rsi": rsi_data})    
 
+# ... (upar @app.get("/api/coin/{symbol}") wala code hai) ...
+
+# ==========================================
+# SETTINGS ENDPOINT (NEW)
+# ==========================================
+class SettingsUpdate(BaseModel):
+    os1: int
+    os2: int
+    os3: int
+
+@app.post("/api/settings")
+def update_settings(settings: SettingsUpdate):
+    with STATE_LOCK:
+        STATE['settings']['os1'] = settings.os1
+        STATE['settings']['os2'] = settings.os2
+        STATE['settings']['os3'] = settings.os3
+    return {"status": "ok"}
+
+# ==========================================
+# MAIN
+# ==========================================
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8501)
