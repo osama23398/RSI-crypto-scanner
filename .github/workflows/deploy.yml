@@ -14,6 +14,18 @@ jobs:
       - name: Check Python Syntax
         run: python3 -m py_compile server.py
 
+      - name: Check HTML/JS Syntax
+        run: |
+          python3 -c '
+          import re, subprocess, tempfile
+          html = open("index.html").read()
+          for i, m in enumerate(re.finditer(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S)):
+              with tempfile.NamedTemporaryFile(suffix=".js", mode="w") as f:
+                  f.write(m.group(1)); f.flush()
+                  subprocess.run(["node", "--check", f.name], check=True)
+          print("All inline JS blocks passed syntax check!")
+          '
+
       - name: Deploy to Oracle Server
         uses: appleboy/ssh-action@v1.0.3
         with:
