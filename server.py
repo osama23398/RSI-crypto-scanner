@@ -52,12 +52,12 @@ STATE = {
     'lastScan': None,
     'nextScanTs': None,
     'loading': False,
-    'progress': 0
+    'progress': 0,
     # ... existing state ...
     'settings': {
         'os1': 30, # Oversold
         'os2': 25, # Strongly oversold
-        'os3': 20  # Extremely oversold
+        'os3': 20,  # Extremely oversold
     }
 }
 STATE_LOCK = threading.Lock()
