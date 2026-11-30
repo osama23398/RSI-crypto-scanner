@@ -272,33 +272,36 @@ def fetch_all_klines(symbol, exchange, tfs):
 # ==========================================
 def detect_magic(candles, tf, conf_candles):
     if tf not in MAGIC_TFS or not candles or len(candles) < 110: return []
-    n = len(candles)
+    
+    # 1. Only analyze closed candles to prevent live repainting
+    closed = candles[:-1]
+    n = len(closed)
     req = 3 if tf in ['15m', '1H'] else 2
     if n < MAGIC_LOOKBACK + req + 5: return []
     
     period = 14
-    closes = [c['close'] for c in candles]
+    closes = [c['close'] for c in closed]
     rsi_raw = rsi_series(closes, period)
     rsi = [None] * n
     for k in range(len(rsi_raw)): rsi[k + period] = rsi_raw[k]
 
     conf_closed, conf_rsi = [], []
     if conf_candles and len(conf_candles) > period + 5:
-        conf_closed = conf_candles
+        conf_closed = conf_candles[:-1]
         conf_rsi = rsi_series([c['close'] for c in conf_closed], period)
 
-    current_close = candles[-1]['close']
+    current_close = candles[-1]['close'] # Live price
     live = candles[-1]['close']
     out = []
     start_idx = max(period + 1, MAGIC_LOOKBACK)
 
-    for i in range(start_idx, n):
-        # 1. Breakdown bar: fresh cross + red candle (Yellow Line)
+    for i in range(start_idx, n - req + 1):
+        # 1. Fresh RSI cross below 30 on a RED candle
         if rsi[i] is None or rsi[i] >= MAGIC_RSI_LEVEL: continue
         if i > 0 and rsi[i-1] is not None and rsi[i-1] < MAGIC_RSI_LEVEL: continue
-        if candles[i]['close'] >= candles[i]['open']: continue
+        if closed[i]['close'] >= closed[i]['open']: continue
 
-        # 2. Run gate (3 bars for 15m/1H, 2 for others)
+        # 2. Run gate: 'req' consecutive closed bars all staying < 30
         run_ok, mn = True, float('inf')
         for j in range(i, i + req):
             if j >= n or rsi[j] is None or rsi[j] >= MAGIC_RSI_LEVEL:
@@ -306,68 +309,80 @@ def detect_magic(candles, tf, conf_candles):
             if rsi[j] < mn: mn = rsi[j]
         if not run_ok: continue
 
-        # 3. THE EXACT ZONE (Green Line) - Previous candle of the breakdown
-        prev_candle = candles[i - 1]
-        top = prev_candle['high']
-        bot = prev_candle['low']
-        bp = candles[i]['close']  # Breakdown close
-        pt = prev_candle['ts']    # Peak timestamp is the zone timestamp
-
-        # Fallback: If the previous candle was red, find nearest prior bullish candle for the bot
-        if prev_candle['close'] <= prev_candle['open']:
-            for k in range(i - 1, max(0, i - 4), -1):
-                if candles[k]['close'] > candles[k]['open']:
-                    bot = candles[k]['low']
+        # 3. Zone Definition: Highest-high candle (pt) in 100-bar lookback before breakdown
+        peak_high, peak_idx = -float('inf'), i - 1
+        lb_start = max(0, i - MAGIC_LOOKBACK) 
+        for k in range(lb_start, i):
+            if closed[k]['high'] > peak_high:
+                peak_high = closed[k]['high']
+                peak_idx = k
+        
+        pt = closed[peak_idx]['ts']
+        top = closed[peak_idx]['high']
+        bot = closed[peak_idx]['low']
+        
+        # Fallback: If the peak candle was red, find nearest prior bullish candle for the bot
+        if closed[peak_idx]['close'] <= closed[peak_idx]['open']:
+            for k in range(peak_idx, max(0, peak_idx - 4), -1):
+                if closed[k]['close'] > closed[k]['open']:
+                    bot = closed[k]['low']
                     break
                     
         if top <= bot: continue
+        bp = closed[i]['close']
 
-        # 4. Confirmation on higher timeframe
+        # 4. Minimum Impulsive Drop Gate (dp)
+        dp = ((peak_high - bp) / peak_high) * 100 if peak_high > 0 else 0
+        req_dp = 3.0 if tf in ['15m', '30m'] else 4.5
+        if dp < req_dp: continue
+
+        # 5. Strict Higher-TF Confirmation (> 3 consecutive bars < 30)
         confirmed = False
+        conf_end_ts = None
         if conf_closed:
             count = 0
             for j in range(len(conf_closed)):
-                if conf_closed[j]['ts'] <= candles[i]['ts']: continue
+                if conf_closed[j]['ts'] <= closed[i]['ts']: continue
                 cR = conf_rsi[j - period] if j >= period else None
                 if cR is None: continue
                 if cR < MAGIC_RSI_LEVEL:
                     count += 1
-                    if count > MAGIC_CONF_BARS: confirmed = True; break
-                else: count = 0
+                    if count > MAGIC_CONF_BARS: 
+                        confirmed = True
+                        conf_end_ts = conf_closed[j]['ts']
+                        break
+                else: 
+                    count = 0
         if not confirmed: continue
 
-        # 5. Grade (A or B based on higher TF)
+        # 6. Short Squeeze Check: Did price retest `bot` BEFORE higher-TF confirmation completed?
+        if conf_end_ts:
+            squeeze = False
+            for j in range(i, n):
+                if closed[j]['ts'] >= conf_end_ts: break
+                if closed[j]['high'] >= bot:
+                    squeeze = True
+                    break
+            if squeeze: continue # Discard as Short Squeeze
+
+        # 7. Grade Calculation
         grade = 'B'
         if conf_closed:
             best_j = -1
             for j in range(len(conf_closed)):
-                if conf_closed[j]['ts'] <= candles[i]['ts']: best_j = j
+                if conf_closed[j]['ts'] <= closed[i]['ts']: best_j = j
                 else: break
             if best_j >= period and conf_rsi[best_j - period] is not None and conf_rsi[best_j - period] < MAGIC_RSI_LEVEL:
                 grade = 'A'
 
-        # 6. Diagnostics (dp uses the 100-bar peak, but the zone is i-1)
-        peak_high = -float('inf')
-        lb_start = max(0, i - MAGIC_LOOKBACK) 
-        for k in range(lb_start, i):
-            if candles[k]['high'] > peak_high:
-                peak_high = candles[k]['high']
-                
-        dp = ((peak_high - bp) / peak_high) * 100 if peak_high > 0 else 0
-        
-        v3, c3, v20, c20 = 0, 0, 0, 0
-        for k in range(i, min(i + 3, n)): v3 += candles[k]['volume']; c3 += 1
-        for k in range(max(0, i - 20), i): v20 += candles[k]['volume']; c20 += 1
-        vr = (v3 / c3) / (v20 / c20) if c3 > 0 and c20 > 0 and v20 > 0 else 0
-
-        # 7. Forward scan for Retest (tt), Invalidation (bk), and Max Drop
+        # 8. Forward Scan (Retest `tt`, Invalidation `bk`, Max Drop)
         tt, bk, max_dd = None, None, 0.0
         for j in range(i + req, n):
-            c = candles[j]
+            c = closed[j]
             if c['close'] > top:
                 bk = c['ts']
                 break
-            if tt is None and c['low'] <= top and c['close'] >= bot:
+            if tt is None and c['high'] >= bot and c['close'] <= top:
                 tt = c['ts']
             if c['low'] < bot:
                 dd = ((bot - c['low']) / bot) * 100
@@ -378,31 +393,38 @@ def detect_magic(candles, tf, conf_candles):
             tp = 3 if max_dd >= 5 else 2 if max_dd >= 3 else 1 if max_dd >= 1 else 0
             r_obj = {'tp': tp, 'sl': bk, 'dd': round(max_dd, 2)}
 
-        # 8. HARD FILTERS: When NOT to mark the zone
+        # 9. Squeeze Invalidation Filter (live price or close > top)
         if current_close > top: continue
+        
         below_bot_pct = ((bot - current_close) / bot * 100) if current_close < bot else 0
         if below_bot_pct > 5: continue
 
         dist = below_bot_pct if current_close < bot else abs(current_close - top) / top * 100
 
-        # 9. NAZ Notes
+        # 10. Diagnostics
+        v3, c3, v20, c20 = 0, 0, 0, 0
+        for k in range(i, min(i + 3, n)): v3 += closed[k]['volume']; c3 += 1
+        for k in range(max(0, i - 20), i): v20 += closed[k]['volume']; c20 += 1
+        vr = (v3 / c3) / (v20 / c20) if c3 > 0 and c20 > 0 and v20 > 0 else 0
+
+        # 11. Notes Generation
         note = ''
         if 0 < below_bot_pct <= 2:
             note = f"📍 Close: {below_bot_pct:.1f}% from entry"
         else:
             for k in range(max(i, n - 5), n):
-                d = abs(candles[k]['low'] - bot) / bot * 100
-                if d <= 0.5 and candles[k]['close'] > bot:
+                d = abs(closed[k]['low'] - bot) / bot * 100
+                if d <= 0.5 and closed[k]['close'] > bot:
                     note = f"⚠ Careful: price came within {d:.1f}% of our entry and dropped."
                     break
         
-        zone_age_days = int((int(time.time() * 1000) - candles[i]['ts']) / 86400000)
+        zone_age_days = int((int(time.time() * 1000) - closed[i]['ts']) / 86400000)
         if zone_age_days >= 6:
             age_str = f"⚠ Older zone ({zone_age_days} days) - be careful"
             note = age_str + ("\n" + note if note else "")
 
         out.append({
-            't': candles[i]['ts'], 'cf': candles[i + req - 1]['ts'],
+            't': closed[i]['ts'], 'cf': closed[i + req - 1]['ts'],
             'pt': pt, 'top': top, 'bot': bot, 'bp': bp, 'mn': mn,
             'g': grade, 'grade': grade, 'tt': tt, 'bk': bk, 'r': r_obj,
             'dp': round(dp, 2), 'vr': round(vr, 2), 'dist': round(dist, 2),
