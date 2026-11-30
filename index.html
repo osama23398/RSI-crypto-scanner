@@ -310,7 +310,6 @@ function renderKPIs() {
     <div class="kpi-card"><div class="kpi-label">Scan progress</div><div class="kpi-value">${appState.progress}%</div><div class="kpi-sub">${appState.scanStats.calls} kline calls</div><div class="progress-bar"><div class="progress-fill" style="width:${appState.progress}%"></div></div></div>
   `;
 }
-
 function renderTable() {
   const head = document.getElementById('table-head');
   const body = document.getElementById('table-body');
@@ -330,7 +329,7 @@ function renderTable() {
 
   const th = (k,l) => `<th onclick="setSort('${k}')">${l}${uiState.sort.key===k?(uiState.sort.dir===1?' ▲':' ▼'):''}</th>`;
 
-   // 1. RENDER HEADERS
+  // 1. RENDER HEADERS
   if (uiState.tab === 'magic') {
     head.innerHTML = `<tr>
       ${th('rank','Rank')}${th('symbol','Symbol')}${th('tf','TF')}${th('bot','Short Zone (Last High)')}
@@ -346,8 +345,13 @@ function renderTable() {
       ${th('change24h','24H %')}${th('vol','24H Volume')}
     </tr>`;
   } else if (uiState.tab === 'oversold') {
-    // ... (leave the rest as is) ...
-    
+    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('tf','TF')}${th('r','RSI')}${th('tier','Tier')}${th('r','Dist. 50')}${th('vol','Vol24h')}</tr>`;
+  } else if (uiState.tab === 'retest') {
+    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('tf','TF')}${th('rsi','RSI')}${th('stage','Stage')}${th('bars','Bars>70')}${th('vol','Vol24h')}</tr>`;
+  } else if (uiState.tab === 'funding') {
+    head.innerHTML = `<tr>${th('symbol','Symbol')}${th('rate','Rate')}${th('next','Next')}${th('mark','Mark')}${th('vol','Vol24h')}</tr>`;
+  }
+
   // 2. RENDER BODY
   if (!rows.length) {
     empty.style.display = 'flex';
@@ -371,7 +375,6 @@ function renderTable() {
       };
 
       if (uiState.tab === 'magic') {
-        // Drop after retest calculation
         let dropAfterRetest = '—';
         if (r.tt && r.live < r.bot) {
            const drop = ((r.bot - r.live) / r.bot) * 100;
@@ -409,8 +412,6 @@ function renderTable() {
           <td>${fmt(r.vol)}</td>
         </tr>`;
       }
-
-      // ... (Oversold, Retest, Funding blocks remain the same) ...
       
       if (uiState.tab === 'oversold') {
         return `<tr style="cursor:pointer" onclick="openCoin('${sym}','${r.exchange}')"><td><strong>${sym}</strong></td><td>${r.tf}</td><td class="${r.r<20?'text-green':r.r<25?'text-amber':''}">${r.r?.toFixed(2)}</td><td><span class="tag ${r.tier==='OS3'?'tag-green':r.tier==='OS2'?'tag-amber':'tag-blue'}">${r.tier}</span></td><td>${(r.r-50).toFixed(2)}</td><td>${fmt(r.vol)}</td></tr>`;
@@ -422,10 +423,6 @@ function renderTable() {
       
       if (uiState.tab === 'funding') {
         return `<tr style="cursor:pointer" onclick="openCoin('${sym}','${r.exchange}')"><td><strong>${sym}</strong></td><td class="text-red">${(r.rate*100).toFixed(4)}%</td><td>${r.next?new Date(r.next).toLocaleTimeString():'—'}</td><td>${r.mark?.toFixed(4)}</td><td>${fmt(r.vol)}</td></tr>`;
-      }
-      
-      if (uiState.tab === 'magicrec') {
-        return `<tr style="cursor:pointer" onclick="openCoin('${r.sym}','BYBIT')"><td><strong>${r.sym}</strong></td><td>${r.tf}</td><td><span class="tag ${r.tp>=3?'tag-green':r.tp>=2?'tag-amber':'tag-blue'}">TP${r.tp}</span></td><td class="text-red">-${r.dd?.toFixed(2)}%</td><td><span class="tag tag-blue">Tracking</span></td></tr>`;
       }
       
       return '';
