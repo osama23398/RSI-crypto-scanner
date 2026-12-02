@@ -398,7 +398,13 @@ function renderTable() {
 
         return `<tr style="cursor:pointer" onclick="openCoin('${sym}','${r.exchange}')">
           <td>${r.rank ? '#' + r.rank : '—'}</td>
-          <td><strong>${sym}</strong></td>
+          <td>
+  <div style="display:flex; align-items:center; gap:6px;">
+    <img src="${r.exchange === 'BINANCE' ? 'https://s2.coinmarketcap.com/static/img/exchanges/64x64/270.png' : 'https://s2.coinmarketcap.com/static/img/exchanges/64x64/521.png'}" 
+         width="14" height="14" style="border-radius:50%; object-fit:cover; border:1px solid var(--border);" alt="${r.exchange}">
+    <strong>${sym}</strong>
+  </div>
+</td>
           <td><span class="tag" style="background:var(--hover); border:1px solid var(--border); font-size:10px;">${r.tf}</span></td>
           <td style="color:#5b9cff; font-weight:600;">${r.bot?.toFixed(4)} - ${r.top?.toFixed(4)}</td>
           <td>${r.live?.toFixed(4)}</td>
