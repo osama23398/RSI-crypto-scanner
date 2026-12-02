@@ -137,18 +137,22 @@ RATE_STATE = {'count': 0, 'window_start': time.time()}
 def fetch_json(url, timeout=12, max_retries=3):
     global RATE_STATE
     for attempt in range(max_retries):
+        # Sleep OUTSIDE the lock!
+        sleep_needed = 0
         with RATE_LOCK:
             now = time.time()
             if now - RATE_STATE['window_start'] >= 1.0:
                 RATE_STATE['count'] = 0
                 RATE_STATE['window_start'] = now
             if RATE_STATE['count'] >= MAX_RPS:
-                sleep_time = 1.0 - (now - RATE_STATE['window_start'])
-                if sleep_time > 0: time.sleep(sleep_time)
+                sleep_needed = 1.0 - (now - RATE_STATE['window_start'])
                 RATE_STATE['count'] = 0
-                RATE_STATE['window_start'] = time.time()
+                RATE_STATE['window_start'] = time.time() + sleep_needed
             RATE_STATE['count'] += 1
-
+        
+        if sleep_needed > 0:
+            time.sleep(sleep_needed)  # <-- NOW OUTSIDE THE LOCK
+        
         try:
             r = session.get(url, timeout=timeout)
             if r.status_code == 200:
