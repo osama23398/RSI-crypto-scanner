@@ -252,23 +252,35 @@ def get_cg_ranks():
 def fetch_all_klines(symbol, exchange, tfs):
     out = {}
     now = time.time() * 1000
+    
     for tf in tfs:
         cache_key = f"{symbol}_{exchange}_{tf}"
-        ttl = 900000 if tf == '45m' else max(TF_MS[tf] * 0.5, 60000)
+        
+        # NAZ Logic: TTL is exactly equal to the Timeframe's duration
+        if tf == '45m':
+            ttl = 2700000 # 45 minutes
+        else:
+            ttl = TF_MS.get(tf, 300000) # Fallback to 5 mins if not found
+            
         if cache_key in KLINE_CACHE:
             cached_time, cached_data = KLINE_CACHE[cache_key]
             if (now - cached_time) < ttl:
                 out[tf] = cached_data
-                continue
+                continue # Skip fetching, use cache
+                
+        # If no cache or expired, fetch from API
         try:
             if tf == '45m':
-                c15 = bybit_klines(symbol, '15m', 240) if exchange == 'BYBIT' else binance_klines(symbol, '15m', 240)
+                c15 = bybit_klines(symbol, '15m', 300) if exchange == 'BYBIT' else binance_klines(symbol, '15m', 300)
                 data = resample_45m(c15)
             else:
-                data = bybit_klines(symbol, tf) if exchange == 'BYBIT' else binance_klines(symbol, tf)
+                data = bybit_klines(symbol, tf, 300) if exchange == 'BYBIT' else binance_klines(symbol, tf, 300)
+                
             KLINE_CACHE[cache_key] = (now, data)
             out[tf] = data
-        except: out[tf] = []
+        except:
+            out[tf] = []
+            
     return out
 
 # ==========================================
@@ -610,8 +622,11 @@ def run_scan():
         with STATE_LOCK: STATE['loading'] = False
 
 def scan_loop():
+    global TRACKED_ZONES
     while True:
         run_scan()
+        # NAZ Logic: Memory leak se bachne ke liye scan ke baad cache clear karein
+        KLINE_CACHE.clear()  
         SCAN_EVENT.wait(timeout=SCAN_INTERVAL_SEC)
         SCAN_EVENT.clear()
 
