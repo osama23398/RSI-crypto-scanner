@@ -20,7 +20,7 @@ CONF_TF = {'15m':'30m','1H':'2H','4H':'6H','6H':'12H','12H':'1D','1D':'1W'}
 MAGIC_LOOKBACK = 100
 MAGIC_RSI_LEVEL = 30
 MAGIC_CONF_BARS = 3
-OVERSOLD_TFS = ['5m','15m','30m','45m','1H','2H','4H']
+OVERSOLD_TFS = ['5m','15m','30m','1H','2H','4H','1D','1W']
 RETEST_TFS = ['3m','5m','15m','30m','45m','1H','4H']
 CONCURRENCY = 10 
 SCAN_INTERVAL_SEC = 180
@@ -347,9 +347,9 @@ def detect_magic(candles, tf, conf_candles):
         if top <= bot: continue
         bp = closed[i]['close']
 
-        # 4. Minimum Impulsive Drop Gate (dp)
+         # 4. Minimum Impulsive Drop Gate (dp)
         dp = ((peak_high - bp) / peak_high) * 100 if peak_high > 0 else 0
-        req_dp = 3.0 if tf in ['15m', '30m'] else 4.5
+        req_dp = 3.0 # <--- Har TF ke liye 3.0
         if dp < req_dp: continue
 
         # 5. Strict Higher-TF Confirmation (> 3 consecutive bars < 30)
@@ -404,9 +404,11 @@ def detect_magic(candles, tf, conf_candles):
                 dd = ((bot - c['low']) / bot) * 100
                 if dd > max_dd: max_dd = dd
 
+        # <--- NAYA LOGIC YAHAN HAI --->
         r_obj = None
-        if bk:
-            tp = 3 if max_dd >= 5 else 2 if max_dd >= 3 else 1 if max_dd >= 1 else 0
+        # Agar retest ho chuka hai aur 1% se zyada drop hua hai, toh Result banao (chahe bk null ho)
+        if tt is not None and max_dd >= 1.0:
+            tp = 3 if max_dd >= 5 else 2 if max_dd >= 3 else 1
             r_obj = {'tp': tp, 'sl': bk, 'dd': round(max_dd, 2)}
 
         # 9. Squeeze Invalidation Filter (live price or close > top)
@@ -540,7 +542,7 @@ def run_scan():
         calls = 0
         done = 0
 
-        def process_candidate(inst):
+                def process_candidate(inst):
             nonlocal calls
             try:
                 klines = fetch_all_klines(inst['symbol'], inst['exchange'], ALL_TFS)
@@ -549,21 +551,19 @@ def run_scan():
                 print(f"SCAN ERROR on {inst['symbol']}: {e}")
                 return
 
-            # Check Liquidity for Magical Shorts ($5M+)
-            is_magic_liquid = inst.get('vol', 0) >= MAGIC_MIN_VOL 
-            
-            if is_magic_liquid:
-                for tf in MAGIC_TFS:
-                    if len(klines.get(tf, [])) >= 110:
-                        conf = klines.get(CONF_TF.get(tf))
-                        ms = detect_magic(klines[tf], tf, conf)
-                        for m in ms:
-                            m['change24h'] = inst['change']
-                            if m['bk'] is None:
-                                magic.append({**inst, 'tf': tf, **m})
-                            elif m['r'] is not None and m['r']['tp'] > 0:
-                                magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
+            # REMOVE THE is_magic_liquid CHECK
+            for tf in MAGIC_TFS:
+                if len(klines.get(tf, [])) >= 110:
+                    conf = klines.get(CONF_TF.get(tf))
+                    ms = detect_magic(klines[tf], tf, conf)
+                    for m in ms:
+                        m['change24h'] = inst['change']
+                        if m['bk'] is None:
+                            magic.append({**inst, 'tf': tf, **m})
+                        elif m['r'] is not None and m['r']['tp'] > 0:
+                            magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
 
+            # ... (Oversold aur Retest loops same rahenge) ...
             for tf in OVERSOLD_TFS:
                 if len(klines.get(tf, [])) >= 20:
                     o = detect_oversold(klines[tf], tf)
