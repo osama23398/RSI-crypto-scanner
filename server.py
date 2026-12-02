@@ -541,8 +541,7 @@ def run_scan():
         magic, magicrec, retest, oversold, funding = [], [], [], [], []
         calls = 0
         done = 0
-
-            def process_candidate(inst):
+def process_candidate(inst):
             nonlocal calls
             try:
                 klines = fetch_all_klines(inst['symbol'], inst['exchange'], ALL_TFS)
@@ -550,8 +549,7 @@ def run_scan():
             except Exception as e:
                 print(f"SCAN ERROR on {inst['symbol']}: {e}")
                 return
-
-            # REMOVE THE is_magic_liquid CHECK
+# REMOVE THE is_magic_liquid CHECK
             for tf in MAGIC_TFS:
                 if len(klines.get(tf, [])) >= 110:
                     conf = klines.get(CONF_TF.get(tf))
@@ -562,8 +560,7 @@ def run_scan():
                             magic.append({**inst, 'tf': tf, **m})
                         elif m['r'] is not None and m['r']['tp'] > 0:
                             magicrec.append({**inst, 'tf': tf, 'sym': inst['symbol'], **m})
-
-            # ... (Oversold aur Retest loops same rahenge) ...
+# ... (Oversold aur Retest loops same rahenge) ...
             for tf in OVERSOLD_TFS:
                 if len(klines.get(tf, [])) >= 20:
                     o = detect_oversold(klines[tf], tf)
