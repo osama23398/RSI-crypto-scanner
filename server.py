@@ -631,7 +631,24 @@ def serve_index():
 
 @app.get("/api/data")
 def get_data():
-    with STATE_LOCK: return JSONResponse(STATE)
+    # 1. Sirf 1 millisecond ke liye lock lagao aur data ki copy (snapshot) banao
+    with STATE_LOCK:
+        snapshot = {
+            'rows': STATE['rows'],
+            'tickers': STATE['tickers'],
+            'ranks': STATE['ranks'],
+            'commodities': STATE['commodities'],
+            'alts': STATE['alts'],
+            'scanStats': STATE['scanStats'],
+            'lastScan': STATE['lastScan'],
+            'nextScanTs': STATE['nextScanTs'],
+            'loading': STATE['loading'],
+            'progress': STATE['progress'],
+            'settings': STATE.get('settings', {})
+        }
+    
+    # 2. Lock chhor do, aur ab safely JSON banao
+    return JSONResponse(snapshot)
 
 @app.post("/api/scan-now")
 def trigger_scan():
